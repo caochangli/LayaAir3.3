@@ -1,11 +1,12 @@
 {
   "name": "layaair",
-  "version": "3.3.7",
+  "version": "3.3.13",
   "description": "LayaAir3.3 Engine",
   "main": "layaAir.config.js",
   "scripts": {
     "start": "npm-run-all clean copyShaders copyJsLibs --parallel watchShaders watchSamples",
     "build": "node scripts/buildEngine.mjs",
+    "check:js-bytecode": "node scripts/checkJsBytecode.mjs",
     "buildSamples": "node scripts/buildSamples.mjs",
     "buildApi": "node scripts/buildApiDoc.mjs",
     "watchShaders": "copy-and-watch --skip-initial-copy --watch src/**/*.{glsl,vs,fs} bin/tsc/",

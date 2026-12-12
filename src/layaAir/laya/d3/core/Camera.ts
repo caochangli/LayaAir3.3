@@ -157,8 +157,6 @@ export class Camera extends BaseCamera {
             scene.skyRenderer.renderUpdate(RenderContext3D._instance);
         }
 
-        //@ts-ignore
-        scene._prepareSceneToRender();
         scene._setCullCamera(camera);
         let recoverTexture = camera.renderTarget;
         camera.renderTarget = renderTexture;
@@ -1389,12 +1387,16 @@ export class Camera extends BaseCamera {
         this._applyViewProject(this.viewMatrix, this.projectionMatrix, context.invertY);
         this._contextApply(context);
 
+        scene._prepareSceneToRender(this);
+
         if (this.clearFlag == CameraClearFlags.Sky) {
             scene.skyRenderer.setRenderElement(this.skyRenderElement);
             this.skyRenderElement.renderpre(context);
         }
 
         scene._componentDriver.callPreRender();
+        if (scene._preparedLightCamera !== this)
+            scene._prepareSceneToRender(this);
         this._preRenderMainPass(context, scene, needInternalRT, viewport);
 
         let multiLight = Config3D._multiLighting;
@@ -1490,8 +1492,8 @@ export class Camera extends BaseCamera {
             var clientHeight: number = this.clientHeight;
             var ratioX: number = this.orthographicVerticalSize * this.aspectRatio / clientWidth;
             var ratioY: number = this.orthographicVerticalSize / clientHeight;
-            out.x = (-clientWidth / 2 + source.x * ILaya.stage.clientScaleX) * ratioX;
-            out.y = (clientHeight / 2 - source.y * ILaya.stage.clientScaleY) * ratioY;
+            out.x = (-clientWidth / 2 + source.x * ILaya.stage.clientScaleX * Config3D.pixelRatio) * ratioX;
+            out.y = (clientHeight / 2 - source.y * ILaya.stage.clientScaleY * Config3D.pixelRatio) * ratioY;
             out.z = (this.nearPlane - this.farPlane) * (source.z + 1) / 2 - this.nearPlane;
             Vector3.transformCoordinate(out, this.transform.worldMatrix, out);
             return true;

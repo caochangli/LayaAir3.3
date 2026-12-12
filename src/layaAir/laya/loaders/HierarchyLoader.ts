@@ -96,7 +96,48 @@ export class HierarchyLoader implements IResourceLoader {
 
     private _load2(api:IHierarchyParserAPI,task:ILoadTask,data:any,fromDCC:boolean,links:Array<string | ILoadURL>,options:ILoadOptions,earlyList?:Array<string>):Promise<Prefab>
     {
-        return task.loader.load(links, options, task.progress.createCallback()).then((resArray: any[]) => {
+        // let preloadLinks = links.filter(link => (link as any).preload);
+        // let p: Promise<any>;
+        // if (preloadLinks.length > 0) {
+        //     links = links.filter(link => !(link as any).preload);
+        //     p = task.loader.load(preloadLinks, options, task.progress.createCallback(0.2)).then((resArray: any[]) => {
+        //         return task.loader.load(links, options, task.progress.createCallback(0.8)).then((resArray2: any[]) => {
+        //             resArray.push(...resArray2);
+        //             return resArray;
+        //         });
+        //     });
+        // }
+        // caochangli - 性能版写法
+        let preloadLinks: Array<string | ILoadURL> = ArrayPool.Get();//使用对象池
+        for (let i = 0, n = links.length; i < n; i++) {
+            let link = links[i];
+            if ((link as any).preload)
+                preloadLinks.push(link);
+        }
+        let p: Promise<any>;
+        if (preloadLinks.length > 0) {
+            p = task.loader.load(preloadLinks, options, task.progress.createCallback(0.2)).then((resArray: any[]) => {
+                preloadLinks.length = 0;
+                let normalLinks: Array<string | ILoadURL> = preloadLinks;//复用数组
+                for (let i = 0, n = links.length; i < n; i++) {
+                    let link = links[i];
+                    if (!(link as any).preload)
+                        normalLinks.push(link);
+                }
+                return task.loader.load(normalLinks, options, task.progress.createCallback(0.8)).then((resArray2: any[]) => {
+                    resArray.push(...resArray2);
+                    ArrayPool.Release(normalLinks);//回收对象池
+                    return resArray;
+                });
+            });
+        }
+        // caochangli - 性能版写法
+        else {
+            ArrayPool.Release(preloadLinks);//回收对象池
+            p = task.loader.load(links, options, task.progress.createCallback());
+        }
+
+        return p.then((resArray: any[]) => {
             let res = new PrefabImpl(api, data);
             res.fromDCC = fromDCC;
             res.onLoad();

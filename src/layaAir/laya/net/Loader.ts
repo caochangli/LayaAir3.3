@@ -520,7 +520,7 @@ export class Loader extends EventDispatcher {
             else
                 options = Object.assign(options, { priority, cache, ignoreCache, group, useWorkerLoader });
         }
-        if (options.cache === false)
+        if (options.cache === false && options.ignoreCache == null)
             options.ignoreCache = true;
 
         let onProgress: ProgressCallback;
@@ -1454,7 +1454,7 @@ export class Loader extends EventDispatcher {
                             return;
                         }
 
-                        this._loadFileConfig(path, data?.loadScript ?? true, progress).then(() => resolve(true));
+                        this._loadFileConfig(path, data?.loadScript ?? true, progress).then(resolve, () => resolve(false));
                     });
                 });
         }
@@ -1569,7 +1569,7 @@ export class Loader extends EventDispatcher {
                     Loader.preLoadedMap[URL.formatURL(file)] = c;
                     break;
                 case 4: //url mapping
-                    URL.urlMapping[Utils.getBaseName(file)] = file;
+                    URL.urlMapping[Utils.getBaseName(file)] = c.br ? (file + ".br") : file;
                     break;
             }
         }

@@ -155,25 +155,36 @@ export class URL {
 
         if (url.charCodeAt(0) !== 47 && url.indexOf(":") == -1) { //已经format过
             let url2 = URL.urlMapping[url];
-            if (url2)
+            let isBr: boolean;
+            if (url2) {
+                if (url2.endsWith("wasm.br")) {
+                    url2 = url2.substring(0, url2.length - 3);
+                    isBr = true;
+                }
                 url = url2;
+            }
 
             if (URL.customFormat != null)
                 url = URL.customFormat(url);
+
             // caochangli - 通过orgExtUrl解决压缩纹理版本号记录在源文件上问题(减少一步从ktx到png的字符串转换)
             let ver = orgExtUrl ? URL.version[orgExtUrl] : URL.version[url];
-            //yanghui 压缩纹理取源文件版本号
-            // if (!ver && url.indexOf("@1.ktx") !== -1) {
-            //     ver = URL.version[url.replace("@1.ktx", ".png")];
-            //     if (!ver) {
-            //         ver = URL.version[url.replace("@1.ktx", ".jpg")];
+            // if (ver != null) {//caochangli - 没有版本号不需要拼时间戳(项目对从未变过的文件就没版本号，若拼时间戳则每次都重新下载了)
+            //     if (ver == "")
+            //         url += "?v=" + Date.now();
+            //     else {
+            //         let i = url.lastIndexOf(".");
+            //         url = url.substring(0, i) + "-" + ver + url.substring(i);
             //     }
             // }
-            //yanghui 压缩纹理取源文件版本号
             if (ver != null && ver !== "") {
                 let i = url.lastIndexOf(".");
                 url = url.substring(0, i) + "-" + ver + url.substring(i);
             }
+            // caochangli
+
+            if (isBr)
+                url += ".br";
 
             if (base == null) {
                 base = URL.basePath;

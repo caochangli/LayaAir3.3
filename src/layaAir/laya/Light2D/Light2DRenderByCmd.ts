@@ -54,6 +54,7 @@ export class Light2DRenderRes {
             material.setFloat('u_Shadow2DStrength', 0.5);
             material.setColor('u_ShadowColor', new Color(0, 0, 0, 1));
         } else material.setShaderName('LightAndShadowGen2D');
+        material.lock = true;
         material.setColor('u_LightColor', new Color(1, 1, 1, 1));
         material.setFloat('u_LightRotation', 0);
         material.setFloat('u_LightIntensity', 1);
@@ -84,6 +85,7 @@ export class Light2DRenderRes {
             material.setColor('u_ShadowColor', light.shadowColor);
             material.setFloat('u_Shadow2DStrength', light.shadowStrength);
         }
+        material.lock = true;
         material.setColor('u_LightColor', light.color);
         material.setFloat('u_LightIntensity', light.intensity);
         material.setFloat('u_LightRotation', light.lightRotation);
@@ -304,6 +306,7 @@ export class Light2DRenderRes {
      * @param j 数组索引
      */
     updateLightMesh(mesh: Mesh2D, i: number, j: number) {
+        !!mesh && (mesh.lock = true);
         this.lightMeshs[i][j] = mesh;
         if (Light2DManager.REUSE_CMD) {
             if (this._cmdLightMeshs[i] && this._cmdLightMeshs[i][j])
@@ -320,6 +323,7 @@ export class Light2DRenderRes {
      * @param i 数组索引
      */
     updateShadowMesh(mesh: Mesh2D, i: number) {
+        !!mesh && (mesh.lock = true);
         this.shadowMeshs[i] = mesh;
         if (Light2DManager.REUSE_CMD) {
             if (this._cmdShadowMeshs[i])
@@ -436,5 +440,58 @@ export class Light2DRenderRes {
                     _render(rtSub, Light2DMode.Sub);
             }
         }
+    }
+
+    destroy() {
+        for (let i = this._cmdLightMeshs.length - 1; i > -1; i--) {
+            const cmds = this._cmdLightMeshs[i];
+            if (!cmds)
+                continue;
+            for (let j = cmds.length - 1; j > -1; j--)
+                cmds[j].recover();
+            cmds.length = 0;
+        }
+        this._cmdLightMeshs.length = 0;
+
+        for (let i = this._cmdShadowMeshs.length - 1; i > -1; i--) {
+            if (this._cmdShadowMeshs[i])
+                this._cmdShadowMeshs[i].recover();
+        }
+        this._cmdShadowMeshs.length = 0;
+
+        this._cmdRT?.recover();
+        this._cmdRTAdd?.recover();
+        this._cmdRTSub?.recover();
+        this._cmdRT = null;
+        this._cmdRTAdd = null;
+        this._cmdRTSub = null;
+        this._cmdBuffer.clear(true);
+
+        for (let i = this.lightMeshs.length - 1; i > -1; i--) {
+            const meshs = this.lightMeshs[i];
+            if (!meshs)
+                continue;
+            for (let j = meshs.length - 1; j > -1; j--) {
+                const mesh = meshs[j];
+                if (mesh && !mesh.destroyed)
+                    mesh.destroy();
+                meshs[j] = null;
+            }
+            meshs.length = 0;
+        }
+        this.lightMeshs.length = 0;
+
+        for (let i = this.shadowMeshs.length - 1; i > -1; i--) {
+            const mesh = this.shadowMeshs[i];
+            if (mesh && !mesh.destroyed)
+                mesh.destroy();
+            this.shadowMeshs[i] = null;
+        }
+        this.shadowMeshs.length = 0;
+
+        this.lights.length = 0;
+        this.textures.length = 0;
+        this.needShadowMesh.length = 0;
+        this.sceneModeList.length = 0;
     }
 }

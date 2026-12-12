@@ -623,6 +623,7 @@ export class HierarchyParser {
     public static collectResourceLinks(data: any, basePath: string) {
         let test: Record<string, string[]> = {};
         let innerUrls: ILoadURL[] = [];
+        let preload = true;
         /** 散图目录 → 图集url */
         let atlasCacheDir:Record<string, string> = {};
 
@@ -639,7 +640,7 @@ export class HierarchyParser {
 
             let entry = test[url];
             if (entry === undefined) {
-                innerUrls.push({ url, type });
+                innerUrls.push({ url, type, preload });
                 // test[url] = [type];
                 // caochangli - 使用池化数组
                 let typeList = HierarchyParser.getArray();
@@ -647,7 +648,7 @@ export class HierarchyParser {
                 test[url] = typeList;
             }
             else if (entry.indexOf(type) === -1) {
-                innerUrls.push({ url, type });
+                innerUrls.push({ url, type, preload });
                 entry.push(type);
             }
             return url;
@@ -898,8 +899,7 @@ export class HierarchyParser {
         }
         // caochangli - 补充资源依赖处理
 
-        check(data);
-
+        //firstly check preload, so that the isPreload flag can be correctly set
         if (data._$preloads) {
             let types = data._$preloadTypes;
             let pi = 0;
@@ -911,6 +911,9 @@ export class HierarchyParser {
                 pi++;
             }
         }
+
+        preload = false;
+        check(data);
 
         // caochangli - 回收池化数组
         for (let key in test)

@@ -36,6 +36,10 @@ export interface ITextWarmUpInfo {
     width?: number;
 }
 
+const ITALIC_ANGLE = 13;
+const ITALIC_SKEW_RATIO = 0.231; // Math.tan(13 * Math.PI / 180)
+const FONT_OVERHANG_RATIO = 0.08;
+
 /** @ignore @blueprintIgnore */
 export class TextRender {
     readonly owner: GraphicsRunner;
@@ -81,10 +85,11 @@ export class TextRender {
         fontSizeOffY = Math.ceil(info.yoff * k) + emojiAdjustY;
         fontSizeH = Math.ceil((hasEmoji ? info.ebbxh : info.bbxh) * k);
         fontScale = TextRenderConfig.fontScale;
-        let italicDeg = italic ? 13 : 0;
-        let cacheKey = (curFont.id * 10000) + fontSize + (bold ? "b_" : "_");
+        let italicDeg = italic ? ITALIC_ANGLE : 0;
+        let cacheKey = (curFont.id * 10000) + fontSize + (bold ? "b" : "") + (italic ? "i" : "") + "_";
         let colorNum = ColorUtils.create(color).numColor;
-        let tint = stroke > 0 || !charMode && hasEmoji; //染色的条件： 有描边 或 非字符模式下且包含emoji
+        //let tint = stroke > 0 || !charMode && hasEmoji; //染色的条件： 有描边 或 非字符模式下且包含emoji
+        let tint = true; //这种优化机制存在变粗的问题，先屏蔽，统一染色
         if (tint)
             cacheKey += colorNum + "_";
         if (stroke > 0)
@@ -124,7 +129,8 @@ export class TextRender {
                 let ri = this.charMap.get(key);
                 if (!ri) {
                     let width = TextRender.measureText(cc,ctx).width;//ctx.measureText(cc).width;
-                    ri = this.drawOffscreen(ctx, cc, width, fontSize, stroke, true, isRunTimeCache, key);
+                    ri = this.drawOffscreen(ctx, cc, width, fontSize, stroke, italic, true, isRunTimeCache, key);
+
                     ri.key = key;
                     ri.isChar = true;
                     this.charMap.set(key, ri);
@@ -138,7 +144,7 @@ export class TextRender {
                     cc.length > 1 ? 0xffffffff : drawColor, //emoji总是用白色绘制
                     italicDeg, true);
 
-                x += ri.advance;
+                x += ri.advance + stroke;
             }
         }
         else {
@@ -167,7 +173,8 @@ export class TextRender {
             if (!ri) {
                 if (preMeasuredWidth == null)
                     preMeasuredWidth = TextRender.measureText(text,ctx).width;//ctx.measureText(text).width;
-                ri = this.drawOffscreen(ctx, text, preMeasuredWidth, fontSize, stroke, false, isRunTimeCache, key);
+                ri = this.drawOffscreen(ctx, text, preMeasuredWidth, fontSize, stroke, italic, false, isRunTimeCache, key);
+
                 ri.key = key;
                 ri.ref = 1;
                 this.textMap.set(key, ri);
@@ -186,32 +193,17 @@ export class TextRender {
         return renderInfo;
     }
 
-    private drawOffscreen(ctx: CanvasRenderingContext2D, text: string, width: number, height: number, lineWidth: number, charMode: boolean, isRunTimeCache:boolean, key:string): ITextRenderInfo {
+    private drawOffscreen(ctx: CanvasRenderingContext2D, text: string, width: number, height: number, lineWidth: number, italic: boolean, charMode: boolean,
+        isRunTimeCache:boolean, key:string): ITextRenderInfo {
+
         let isWarmpText = false; //是否预热文本
         let imgdt = this.warmpCache[key];
         if (!imgdt)
             imgdt = this.getRunTimeImgdt(key);
         else
             isWarmpText = true;
-        if (!imgdt) {
-            let margin = height / 3 | 0 + lineWidth;
-            let rectX = ((margin - fontSizeOffX - lineWidth) * fontScale | 0) - blockGap;
-            let rectY = ((margin - fontSizeOffY - lineWidth) * fontScale | 0) - blockGap;
-            let correctionW = height * 0.08; //某些字体（例如华文行楷，华文隶书，自带斜体效果，测算的宽度可能不够，这里补一些，0.08是经验值
-            let rectW = Math.ceil((width + fontSizeOffX + lineWidth * 2 + correctionW) * fontScale) + blockGap * 2;
-            let rectH = Math.ceil((fontSizeH + lineWidth * 2) * fontScale) + blockGap * 2;
-
-            let needCanvW = Math.min(rectW + Math.ceil(margin * 2 * fontScale), TextRenderConfig.maxCanvasWidth);
-            let needCanvH = Math.min(rectH + Math.ceil(margin * 2 * fontScale), TextRenderConfig.maxCanvasWidth);
-            if (needCanvW > this.canvas.width || needCanvH > this.canvas.height)
-                this.resizeCanvas(ctx, needCanvW, needCanvH);
-
-            ctx.clearRect(0, 0, Math.ceil(needCanvW / fontScale), Math.ceil(needCanvH / fontScale));
-            lineWidth > 0 && ctx.strokeText(text, margin, margin + height / 2);
-            ctx.fillText(text, margin, margin + height / 2);
-
-            imgdt = ctx.getImageData(rectX, rectY, rectW, rectH);
-        }
+        if (!imgdt)
+            imgdt = this._getImageDate(ctx, text, width, height, lineWidth, italic);
 
         let ri: ITextRenderInfo = {
             x: - (fontSizeOffX + lineWidth),
@@ -245,7 +237,7 @@ export class TextRender {
                 }
             }
             // caochangli - 对于没预热且短文本进行runTime缓存
-
+            
             ri.region = this.addToAtlas(imgdt.width, imgdt.height);
             ri.tex = ri.region.owner.tex;
             this.setPixelsToTexture(imgdt, ri.tex, ri.region.x, ri.region.y, ri.uv);
@@ -255,8 +247,8 @@ export class TextRender {
     }
 
     private resizeCanvas(ctx: CanvasRenderingContext2D, newWidth: number, newHeight: number): void {
-        newWidth = 512 * Math.ceil(newWidth / 512); //以512为步长增长
-        newHeight = 512 * Math.ceil(newHeight / 512);
+        newWidth = Math.min(512 * Math.ceil(newWidth / 512), TextRenderConfig.maxCanvasWidth); //以512为步长增长，不超过上限
+        newHeight = Math.min(512 * Math.ceil(newHeight / 512), TextRenderConfig.maxCanvasWidth);
 
         //改变Canvas大小会导致状态丢失，所以要保存并恢复相关状态
         let fontStr = ctx.font;
@@ -704,6 +696,7 @@ export class TextRender {
             }
             let fontSize = item.fontSize || Config.defaultFontSize;
             let bold = !!item.bold;
+            let italic = !!item.italic;
             let color = item.color || '#ffffff';
             let stroke = item.stroke || 0;
             let strokeColor = stroke > 0 ? item.strokeColor || '#000000' : null;
@@ -718,9 +711,9 @@ export class TextRender {
             fontSizeH = Math.ceil((hasEmoji ? info.ebbxh : info.bbxh) * k);
             fontScale = TextRenderConfig.fontScale;
 
-            let cacheKey = (curFont.id * 10000) + fontSize + (bold ? "b_" : "_");
-            //整句模式：染色的条件为 有描边 或 包含emoji
-            let tint = stroke > 0 || hasEmoji;
+            let cacheKey = (curFont.id * 10000) + fontSize + (bold ? "b" : "") + (italic ? "i" : "") + "_";
+            //与运行时 draw() 保持一致：统一染色，恒拼接 colorNum
+            let tint = true;
             if (tint)
                 cacheKey += ColorUtils.create(color).numColor + "_";
             if (stroke > 0)
@@ -749,7 +742,7 @@ export class TextRender {
             let width = item.width;
             if (!width)
                 width = TextRender.measureText(text, ctx).width;
-            let imgdt = this._getImageDate(ctx,text,width,fontSize,stroke);
+            let imgdt = this._getImageDate(ctx, text, width, fontSize, stroke, italic);
             this.warmpCache[key] = imgdt;
             this.warmpCacheSize += imgdt.data.byteLength;
 
@@ -769,13 +762,18 @@ export class TextRender {
         }        
     }
 
-    private _getImageDate(ctx: CanvasRenderingContext2D, text: string, width: number, height: number, lineWidth: number): ImageData {
+    private _getImageDate(ctx: CanvasRenderingContext2D, text: string, width: number, height: number, lineWidth: number, italic: boolean): ImageData {
         let margin = height / 3 | 0 + lineWidth;
         let rectX = ((margin - fontSizeOffX - lineWidth) * fontScale | 0) - blockGap;
         let rectY = ((margin - fontSizeOffY - lineWidth) * fontScale | 0) - blockGap;
-        let correctionW = height * 0.08; //某些字体（例如华文行楷，华文隶书，自带斜体效果，测算的宽度可能不够，这里补一些，0.08是经验值
+        //FONT_OVERHANG_RATIO用于字体自身的右侧溢出，斜体还需要预留13度剪切产生的宽度。
+        let correctionW = height * (FONT_OVERHANG_RATIO + (italic ? ITALIC_SKEW_RATIO : 0));
         let rectW = Math.ceil((width + fontSizeOffX + lineWidth * 2 + correctionW) * fontScale) + blockGap * 2;
-        let rectH = Math.ceil((fontSizeH + lineWidth * 2) * fontScale) + blockGap * 2;
+        let rectH = Math.ceil((fontSizeH + lineWidth * 2 + 1) * fontScale) + blockGap * 2;
+
+        //getImageData会按请求尺寸分配像素，超出canvas的部分也会分配，因此读取区域也需要限制。
+        rectW = Math.min(rectW, TextRenderConfig.maxCanvasWidth);
+        rectH = Math.min(rectH, TextRenderConfig.maxCanvasWidth);
 
         let needCanvW = Math.min(rectW + Math.ceil(margin * 2 * fontScale), TextRenderConfig.maxCanvasWidth);
         let needCanvH = Math.min(rectH + Math.ceil(margin * 2 * fontScale), TextRenderConfig.maxCanvasWidth);
@@ -786,8 +784,7 @@ export class TextRender {
         lineWidth > 0 && ctx.strokeText(text, margin, margin + height / 2);
         ctx.fillText(text, margin, margin + height / 2);
 
-        let imgdt = ctx.getImageData(rectX, rectY, rectW, rectH);
-        return imgdt;
+        return ctx.getImageData(rectX, rectY, rectW, rectH);
     }
 
 //#endregion caochangli - 文本预热，缓解渲染时ctx.getImageData压力

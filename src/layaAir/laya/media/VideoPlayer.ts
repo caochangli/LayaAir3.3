@@ -273,6 +273,7 @@ export class VideoPlayer extends Component {
     play(): void {
         if (!this._api)
             return;
+        this._paused = false;
         this._api.play();
     }
 
@@ -354,6 +355,11 @@ export class VideoPlayer extends Component {
     private _vtReady() {
         this._textureCmd.texture.setTo(this._vtex);
         if (this.owner) {
+            if (Browser.onLayaRuntime) {
+                // VideoTexture is reused while its native texture is replaced on source switch.
+                // Refresh existing native submits so they do not keep the released texture.
+                this.owner._graphicsRenderer?.refreshTexture(this._textureCmd.texture);
+            }
             this.owner.graphics.repaint();
             this.owner.event(Event.READY);
         }

@@ -117,7 +117,8 @@ export class FreeformLight2D extends BaseLight2D {
             this._needUpdateLightLocalRange = true;
             this._needUpdateLightWorldRange = true;
             this._clearScreenCache();
-            light2DManager?.addLight(this);
+            if (this.enabled && this.owner?.activeInHierarchy)
+                light2DManager?.addLight(this);
         } else {
             this._lightPolygon = null;
             this._globalPolygon = null;
@@ -257,6 +258,7 @@ export class FreeformLight2D extends BaseLight2D {
         if (!this._cmdRT)
             this._cmdRT = Set2DRTCMD.create(tex, true, Color.CLEAR, false);
         else this._cmdRT.renderTexture = tex;
+        tex.lock = true;
     }
 
     /**
@@ -282,6 +284,7 @@ export class FreeformLight2D extends BaseLight2D {
             }
             this._getWorldRange(); //createMesh之前要保证calcWorldRange已经执行
             const mesh = this._createMesh(this._falloffRange * FreeformLight2D.FALLOF_WIDTH, 8, this._cmdMesh?.mesh, this._needToRecover);
+            mesh.lock = true;
             if (!this._cmdMesh)
                 this._cmdMesh = DrawMesh2DCMD.create(mesh, Matrix.EMPTY, Texture2D.whiteTexture, Color.WHITE, this._material);
             else this._cmdMesh.mesh = mesh;

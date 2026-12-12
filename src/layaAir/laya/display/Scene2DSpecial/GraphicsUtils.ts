@@ -33,6 +33,7 @@ import { BaseRender2DType, SpriteConst, TransformKind } from "../SpriteConst";
 import { SpriteGlobalTransform } from "../SpriteGlobaTransform";
 import { GraphicsRunner } from "./GraphicsRunner";
 import type { IGraphicsCmd } from "../IGraphics";
+import { ShaderDefines2D } from "../../webgl/shader/d2/ShaderDefines2D";
 
 type GraphicBlockRecord = {
    index: number;
@@ -70,6 +71,9 @@ export class GraphicsRenderer {
    _display: boolean = false;
 
    private _renderDataHandle: I2DPrimitiveDataHandle;
+
+   /** @internal 是否已销毁，避免重复 destroy 以及残留的 owner 监听 */
+   private _destroyed: boolean = false;
 
    graphics:Graphics = null;
    modified = -1;
@@ -184,6 +188,20 @@ export class GraphicsRenderer {
 
 
    /**
+    * Rewrites the sampler for submits that use a Texture wrapper whose bitmap
+    * was replaced in place (for example a reused VideoTexture after source switch).
+    * @internal
+    */
+   refreshTexture(textureHost: Texture | BaseTexture): void {
+      const texture = textureHost instanceof Texture ? textureHost.bitmap : textureHost;
+      for (let i = 0, n = this._submits.length; i < n; i++) {
+         const shaderInfo = this._submits.elements[i]._internalInfo;
+         if (shaderInfo.textureHost === textureHost)
+            shaderInfo.shaderData.setTexture(ShaderDefines2D.UNIFORM_SPRITETEXTURE, texture);
+      }
+   }
+
+   /**
     * @internal
     */
    onModified(){
@@ -256,6 +274,15 @@ export class GraphicsRenderer {
    }
 
    destroy(): void {
+      if (this._destroyed)
+         return;
+      this._destroyed = true;
+      // owner 在 destroy 后仍可能存活(例如清空 graphics 后继续使用该节点)，必须摘掉监听，
+      // 否则已销毁的 renderer 会被 owner 的事件表一直持有，并在布局变化时被反复回调。
+      if (this.owner) {
+         this.owner.off(SpriteGlobalTransform.CHANGED, this, this._onOwnerTransformChanged);
+      }
+
       this.clear();
 
       for (const bucket of this._cachedBuckets) {
@@ -400,7 +427,6 @@ export class SubStructRender {
    private _internalInfo: GraphicsShaderInfo = null;
    /** @internal 渲染区域 */
    _rtRect: Rectangle = new Rectangle();
-   _oriRect: Rectangle = new Rectangle();
    _logicMatrix: Matrix;
 
    private _needUpdateVertexSize: boolean = true;
@@ -431,14 +457,15 @@ export class SubStructRender {
       this._subStruct = subStruct;
       this._subStruct.spriteShaderData = this._shaderData;
       this._subStruct.renderType = BaseRender2DType.graphics;
-      this._submit.material = sprite.material;
+      // this._submit.material = sprite.material;
 
       subStruct.renderDataHandler = this._handle;
       subStruct.renderMatrix = sprite.globalTrans.getMatrix();
       subStruct.renderElements = this._renderElements;
 
       this._renderElement.owner = this._subStruct;
-      this._renderElement.type = this._subStruct.blendMode;
+      this._renderElement.typeKey = this._subStruct.blendMode;
+      this._renderElement.textureKey = 0;
    }
 
    /**
@@ -447,14 +474,16 @@ export class SubStructRender {
     * @param scaleX
     * @param scaleY
     */
-   _updateRenderOffset(rect: Rectangle, oriRect: Rectangle, scaleX: number, scaleY: number) {
-      rect.cloneTo(this._rtRect);
-
-      if (!oriRect.equals(this._oriRect)) {
+   _updateRenderOffset(rect: Rectangle, scaleX: number, scaleY: number) {
+      if (
+         !rect.equals(this._rtRect)
+         || scaleX !== this._scaleX
+         || scaleY !== this._scaleY
+      ) {
          this._needUpdateVertexSize = true;
       }
 
-      oriRect.cloneTo(this._oriRect);
+      rect.cloneTo(this._rtRect);
 
       this._scaleX = scaleX;
       this._scaleY = scaleY;
@@ -528,27 +557,27 @@ export class SubStructRender {
          return;
 
       if (destRT) {
-         this._renderElement.type = destRT._id << 6;
+         this._renderElement.textureKey = destRT._id << ShaderDefines2D.SHADER_DEFINE_BITS;
       } else {
-         this._renderElement.type = 0;
+         this._renderElement.textureKey = 0;
       }
       this._internalInfo.textureHost = destRT;
 
-      let oriRect = this._oriRect;
+      let rtRect = this._rtRect;
       let vSize = Vector4.TEMP;
-      vSize.x = oriRect.x;
-      vSize.y = oriRect.y;
 
       let width = destRT.sourceWidth;
       let height = destRT.sourceHeight;
       if (width > 0 && height > 0) {
-         vSize.z = Math.round(width / this._scaleX);
-         vSize.w = Math.round(height / this._scaleY);
-         vSize.x -= (vSize.z - oriRect.width) / 2;
-         vSize.y -= (vSize.w - oriRect.height) / 2;
+         vSize.x = (rtRect.x - (width - rtRect.width) / 2) / this._scaleX;
+         vSize.y = (rtRect.y - (height - rtRect.height) / 2) / this._scaleY;
+         vSize.z = width / this._scaleX;
+         vSize.w = height / this._scaleY;
       } else {
-         vSize.z = oriRect.width;
-         vSize.w = oriRect.height;
+         vSize.x = rtRect.x / this._scaleX;
+         vSize.y = rtRect.y / this._scaleY;
+         vSize.z = rtRect.width / this._scaleX;
+         vSize.w = rtRect.height / this._scaleY;
       }
       this._internalInfo.vertexSize = vSize;
       this._needUpdateVertexSize = false;

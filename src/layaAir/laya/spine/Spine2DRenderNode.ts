@@ -434,8 +434,8 @@ export class Spine2DRenderNode extends BaseRenderNode2D {
         if (width < 1) width = 100;
         if (height < 1) height = 100;
 
-        this.owner.size(width, height);
-        this.owner.pivot(this._templet.offsetX, -this._templet.offsetY);
+        this.owner.size(Math.round(width), Math.round(height));
+        this.owner.pivot(Math.round(this._templet.offsetX), Math.round(-this._templet.offsetY));
     }
 
     /** @ignore @blueprintIgnore */
@@ -583,11 +583,12 @@ export class Spine2DRenderNode extends BaseRenderNode2D {
      * @param freshSkin		Whether to refresh skin data.
      * @param playAudio		Whether to play audio.
      */
-    play(nameOrIndex: string | number, loop: boolean, force: boolean = true, start: number = 0, end: number = 0, freshSkin: boolean = true, playAudio: boolean = true) {
-        // caochangli - 容错
-        if (!this._templet || this.destroyed)
+    play(nameOrIndex: string | number, loop: boolean, force: boolean = true, start: number = 0, end: number = 0, freshSkin: boolean = true, playAudio: boolean = true) {        
+        if (!this._templet || this.destroyed) {// caochangli - 容错
+            console.warn("Spine2DRenderNode.play: templet is not ready, animation:", nameOrIndex);
             return;
-        // caochangli - 容错
+        }
+
         this._playAudio = playAudio;
         start /= 1000;
         end /= 1000;
@@ -1074,7 +1075,9 @@ export class Spine2DRenderNode extends BaseRenderNode2D {
     /** @internal */
     _updateMaterials(elements: Material[]) {
         for (let i = 0, len = this._materials.length; i < len; i++) {
-            this._materials[i]._removeReference();
+            if (this._materials[i]) {
+                this._materials[i]._removeReference();
+            }
         }
         this._materials.length = 0;
 
@@ -1144,14 +1147,21 @@ export class Spine2DRenderNode extends BaseRenderNode2D {
     get rect(): Vector4 {
         if (this._boundsChange) {
             if (this._templet) {
-                this._rect.z = this._templet.width + this._renderOffset.x;
-                this._rect.w = this._templet.height + this._renderOffset.y;
+                // 渲染位置仍使用历史 offset。着色器映射为
+                // localX = spineX + renderOffset.x，localY = -spineY + renderOffset.y。
+                // offsetX = bounds.x + width，左边缘因此要补上 offsetX - width。
+                let x = this._renderOffset.x + this._templet.offsetX - this._templet.width;
+                let y = this._renderOffset.y + this._templet.offsetY;
+                this._rect.x = x;
+                this._rect.y = y;
+                this._rect.z = x + this._templet.width;
+                this._rect.w = y + this._templet.height;
             }else{
+                this._rect.x = this._renderOffset.x;
+                this._rect.y = this._renderOffset.y;
                 this._rect.z = this.owner.width + this._renderOffset.x;
                 this._rect.w = this.owner.height + this._renderOffset.y;
             }
-            this._rect.x = this._renderOffset.x;
-            this._rect.y = this._renderOffset.y;
             this._boundsChange = false;
         }
         return this._rect;

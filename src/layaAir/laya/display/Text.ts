@@ -236,7 +236,7 @@ export class Text extends Sprite {
         this._lines = [];
         this._padding = [0, 0, 0, 0];
         this._fontSizeScale = 1;
-        this.graphics._useSpriteRect = true;
+        this.graphics._useSpriteRect = false;
     }
 
     /**
@@ -333,7 +333,7 @@ export class Text extends Sprite {
         let rect = this._scrollRect || new Rectangle();
         let rectWidth = this._isWidthSet ? this._width : this._textWidth;
         let rectHeight = this._isHeightSet ? this._height : this._textHeight;
-        rect.setTo(0, 0, rectWidth, rectHeight);
+        rect.setTo(0, 0, Math.max(0, rectWidth - this._padding[1]), Math.max(0, rectHeight - this._padding[2]));
         this.scrollRect = rect;
     }
 
@@ -772,12 +772,11 @@ export class Text extends Sprite {
     set overflow(value: string) {
         if (this._overflow != value) {
             this._overflow = value;
-            if (value !== Text.VISIBLE) {
+            if (value == Text.HIDDEN || value == Text.SCROLL) {
                 this._updateScrollRect();
             }
             else
                 this.scrollRect = null;
-
             // caochangli - 修改此属性时需要重新布局
             if (this._text)
                 this.markChanged();
@@ -1843,7 +1842,7 @@ export class Text extends Sprite {
                 let rect = this._objContainer.scrollRect || new Rectangle();
                 let rectWidth = this._isWidthSet ? this._width : this._textWidth;
                 let rectHeight = this._isHeightSet ? this._height : this._textHeight;
-                this._objContainer.scrollRect = rect.setTo(0, 0, rectWidth, rectHeight);
+                this._objContainer.scrollRect = rect.setTo(0, 0, Math.max(0, rectWidth - padding[1]), Math.max(0, rectHeight - padding[2]));
             }
             else
                 this._objContainer.scrollRect = null;
@@ -2304,8 +2303,7 @@ export class Text extends Sprite {
         let bottom = rectHeight - padding[2];
         let clipped = this._overflow == Text.HIDDEN || this._overflow == Text.SCROLL;
 
-        rectWidth -= (padding[3] + padding[1]);
-        rectHeight -= (padding[0] + padding[2]);
+        let contentWidth = Math.max(0, rectWidth - padding[1]);
 
         let x = 0, y = 0;
         let lines = this._lines;
@@ -2397,7 +2395,7 @@ export class Text extends Sprite {
             }
 
             if (curLink) {
-                curLink.addRect(linkStartX, y, rectWidth - linkStartX + paddingLeft, line.height);
+                curLink.addRect(linkStartX, y, contentWidth - linkStartX, line.height);
                 linkStartX = paddingLeft;
             }
         }
@@ -2522,7 +2520,7 @@ const ellipsisStr = "…";
 const maxWordLength = 20;
 
 function getReplaceStr(word: string): string {
-    return escapeSequence[word];
+    return escapeSequence[word] ?? word;
 }
 
 function isHighSurrogate(c: number): boolean {
@@ -2530,7 +2528,7 @@ function isHighSurrogate(c: number): boolean {
 }
 
 function isLowSurrogate(c: number): boolean {
-    return c >= 0xDC00 && c <= 0xDFFF; 
+    return c >= 0xDC00 && c <= 0xDFFF;
 }
 
 

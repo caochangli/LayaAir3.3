@@ -117,8 +117,9 @@ export class MgCacheManager {
 
         if (this.toClear != 0) {
             this.running = true;
+            let clearFlag = this.toClear;
             this.toClear = 0;
-            if ((this.toClear & 2) !== 0)
+            if ((clearFlag & 2) !== 0)
                 this.doClearAllCache().then(() => this.running = false);
             else
                 this.clearSpace(0).then(() => this.saveDirtyManifests()).then(() => this.running = false);
@@ -344,8 +345,12 @@ export class MgCacheManager {
     }
 
     private saveDirtyManifests(): Promise<void> {
-        return <any>Promise.all(this.toSaveManifestFlags.filter(needSave => needSave)
-            .map((_, index) => this.saveManifest(index)));
+        const tasks: Array<Promise<boolean>> = [];
+        this.toSaveManifestFlags.forEach((needSave, group) => {
+            if (needSave)
+                tasks.push(this.saveManifest(group));
+        });
+        return <any>Promise.all(tasks);
     }
 
     private saveManifest(group: number): Promise<boolean> {

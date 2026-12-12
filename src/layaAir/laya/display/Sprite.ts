@@ -37,7 +37,6 @@ import { Color } from "../maths/Color";
 import { ShaderFeatureType } from "../RenderEngine/RenderShader/Shader3D";
 import { Config } from "../../Config";
 import { MathUtil } from "../maths/MathUtil";
-import { FilterMode } from "../RenderEngine/RenderEnum/FilterMode";
 import { RenderCapable } from "../RenderEngine/RenderEnum/RenderCapable";
 import { Tween } from "../tween/Tween";
 // import { ArrayPool } from "../sgsExpand/pool/ArrayPool";
@@ -47,6 +46,7 @@ import { Tween } from "../tween/Tween";
 import { IAssetGroup, AssetGroup } from "../sgsExpand/loader/AssetGroup";
 import { Loader } from "../net/Loader";
 import { Browser } from "../utils/Browser";
+import { StatElement } from "../layagl/StatisticsContext";
 
 
 const hiddenBits = NodeFlags.NOT_IN_PAGE;
@@ -279,6 +279,16 @@ export class Sprite extends Node {
         this._struct = LayaGL.render2DRenderPassFactory.createRenderStruct2D();
         this._struct.owner = this;
         this._globalTrans = new SpriteGlobalTransform(this);
+    }
+
+    protected _onActive(): void {
+        super._onActive();
+        LayaGL.statAgent.recordCountData(StatElement.C_Sprite2DCount, 1);
+    }
+
+    protected _onInActive(): void {
+        super._onInActive();
+        LayaGL.statAgent.recordCountData(StatElement.C_Sprite2DCount, -1);
     }
 
     /** @internal */
@@ -1523,10 +1533,18 @@ export class Sprite extends Node {
     scale(x: number, y: number, speedMode: boolean): this;
     scale(x: number, y: number): this {
         if (this._scaleX !== x || this._scaleY !== y) {
+            const restoreRT = (this._renderType & SpriteConst.DRAW2RT) !== 0
+                && (this._scaleX === 0 || this._scaleY === 0) && x !== 0 && y !== 0;
             this._scaleX = x;
             this._scaleY = y;
 
             this._transChanged(TransformKind.Scale);
+            if (restoreRT && !this._destroyed) {
+                // The cached offsets may have been computed from a singular world matrix.
+                this.setSubpassFlag(SubPassFlag.RenderTexture);
+                if (this._mask && this._mask.transform)
+                    this._mask.setSubpassFlag(SubPassFlag.RenderTexture);
+            }
         }
         return this;
     }
@@ -2001,8 +2019,19 @@ export class Sprite extends Node {
         if (this._graphics != null)
             out.union(this._graphics.getBounds(), out);
 
-        if (this._texture != null)
-            out.union(tmpRect.setTo(0, 0, this._width || this._texture.width, this._height || this._texture.height), out);
+        if (this._texture != null) {
+            let tex = this._texture;
+            let width = this._isWidthSet ? this._width : tex.sourceWidth;
+            let height = this._isHeightSet ? this._height : tex.sourceHeight;
+            if (tex.sourceWidth !== 0 && tex.sourceHeight !== 0) {
+                let wRate = width / tex.sourceWidth;
+                let hRate = height / tex.sourceHeight;
+                out.union(tmpRect.setTo(tex.offsetX * wRate, tex.offsetY * hRate, tex.width * wRate, tex.height * hRate), out);
+            }
+            else {
+                out.union(tmpRect.setTo(0, 0, width, height), out);
+            }
+        }
 
         if (this._renderNode != null) {
             let rect = this._renderNode.rect;
@@ -2547,7 +2576,6 @@ export class Sprite extends Node {
     updateRenderTexture() {
         //计算方式调整
         let rect = Rectangle.create();
-        let oriRect = Rectangle.create();
 
         if (this._mask) {
             SpriteUtils.getRect(this._mask, false, rect);
@@ -2577,7 +2605,6 @@ export class Sprite extends Node {
 
         rect.width = MathUtil.roundTo(rect.width);
         rect.height = MathUtil.roundTo(rect.height);
-        rect.cloneTo(oriRect);
 
         if (Config.useRetinalCanvas) {
             scaleX = ILaya.stage._scaleX;
@@ -2598,9 +2625,8 @@ export class Sprite extends Node {
         //判断待考虑
         if (oldRT) {
             if (maskRect.width === rect.width && maskRect.height === rect.height) {
-                this._subStructRender._updateRenderOffset(rect, oriRect, scaleX, scaleY);
+                this._subStructRender._updateRenderOffset(rect, scaleX, scaleY);
                 rect.recover();
-                oriRect.recover();
                 return false;
             }
 
@@ -2608,19 +2634,18 @@ export class Sprite extends Node {
                 RenderTexture2D.recoverToPool(oldRT);
         }
 
-        this._subStructRender._updateRenderOffset(rect, oriRect, scaleX, scaleY);
+        this._subStructRender._updateRenderOffset(rect, scaleX, scaleY);
 
         if (rect.width === 0 || rect.height === 0) {
             this._drawOriRT = RenderTexture2D._empty;
         } else {
-            let multiSamples = this._maskParent && LayaGL.renderEngine.getCapable(RenderCapable.MSAA) ? 4 : 1;
+            let multiSamples = LayaGL.renderEngine.getCapable(RenderCapable.MSAA) ? 4 : 1;
             let renderTexture = RenderTexture2D.createFromPool(rect.width, rect.height, RenderTargetFormat.R8G8B8A8, RenderTargetFormat.None, multiSamples);
             renderTexture._invertY = LayaGL.renderEngine._screenInvertY;
             this._drawOriRT = renderTexture;
         }
 
         rect.recover();
-        oriRect.recover();
 
         return true;
     }
@@ -2684,10 +2709,11 @@ export class Sprite extends Node {
             }
         }
         else if (!enable && this._oriRenderPass && this._oriRenderPass.enable) {
-            this._struct.pass = null;
             this._subStruct.enabled = false;
             this._subStruct.blendMode = this._blendMode;
+            // Restore inherited render data before propagating the parent pass to children.
             this._struct.subStruct = null;
+            this._struct.pass = null;
             //主Pass 需要重绘
             this._struct.setRepaint();
         }
