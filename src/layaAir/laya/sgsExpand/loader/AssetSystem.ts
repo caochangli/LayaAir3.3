@@ -14,10 +14,16 @@ export interface IAssetSystem
 
 /**桥接业务层 - AssetSystem */
 export class AssetSystem
-{
+{   
+    private static _assetSystemIns:any;
     public static get Ins():IAssetSystem
     {
-        let clsDef = ClassUtils.getClass("AssetSystem");
-        return clsDef ? clsDef.Ins : null;
+        if (!this._assetSystemIns)
+        {
+            let clsDef = ClassUtils.getClass("AssetSystem");
+            if (clsDef)
+                this._assetSystemIns = clsDef.Ins;
+        }
+        return this._assetSystemIns;
     }
 }

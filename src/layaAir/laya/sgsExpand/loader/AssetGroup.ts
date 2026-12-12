@@ -70,18 +70,21 @@ export interface IAssetGroup
 /**桥接业务层 - AssetGroup */
 export class AssetGroup
 {
+    private static _assetGroup:any;
     public static Get():IAssetGroup
     {
-        let clsDef = ClassUtils.getClass("AssetGroup");
-        return clsDef ? clsDef.Get() : null;
+        if (!this._assetGroup)
+            this._assetGroup = ClassUtils.getClass("AssetGroup");
+        return this._assetGroup ? this._assetGroup.Get() : null;
     }
 
     public static Release(group:IAssetGroup)
     {
         if (group)
         {
-            let clsDef = ClassUtils.getClass("AssetGroup");
-            clsDef && clsDef.Release(group);
+            if (!this._assetGroup)
+                this._assetGroup = ClassUtils.getClass("AssetGroup");
+            this._assetGroup && this._assetGroup.Release(group);
         }
     }
 }
